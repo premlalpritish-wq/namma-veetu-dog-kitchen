@@ -1,0 +1,6 @@
+node_modules/
+dist/
+Namma+Veetu+Dog+Kitchen/
+Namma+Veetu+Dog+Kitchen.tar.gz
+*.log
+.env*
