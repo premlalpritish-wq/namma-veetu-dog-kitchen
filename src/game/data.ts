@@ -38,7 +38,7 @@ export const DISH_IMG: Record<string, string> = {
 
 export const INGREDIENTS: Ingredient[] = [
   { id: "batter", name: "Batter", emoji: "🥣", color: "#ffe3a3", hotkey: "1" },
-  { id: "decoction", name: "Decoction", emoji: "🫖", color: "#d9a066", hotkey: "2" },
+  { id: "decoction", name: "Coffee", emoji: "🫖", color: "#d9a066", hotkey: "2" },
   { id: "milk", name: "Milk", emoji: "🥛", color: "#ffffff", hotkey: "3" },
   { id: "noodles", name: "Noodles", emoji: "🍝", color: "#ffd166", hotkey: "4" },
   { id: "egg", name: "Egg", emoji: "🥚", color: "#fff1d6", hotkey: "5" },
