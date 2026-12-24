@@ -1,5 +1,6 @@
 import { X, BookOpen, Keyboard } from "lucide-react";
 import { DAY_CUSTOMER_KEYS, DISH_IMG, ingById, RECIPES, stationById } from "../game/data";
+import { IngredientIcon } from "./GameIcons";
 
 interface RecipeBookModalProps {
   onClose: () => void;
@@ -51,7 +52,14 @@ export function RecipeBookModal({ onClose }: RecipeBookModalProps) {
                     <span className="text-[12.5px] font-extrabold text-[var(--leaf)]">₹{r.price}</span>
                   </div>
                   <div className="mt-1 flex items-center gap-1 text-[12px] font-bold text-neutral-700">
-                    <span>{r.ingredients.map((i) => ingById(i)?.emoji).join("+")}</span>
+                    <span className="inline-flex items-center gap-0.5">
+                      {r.ingredients.map((i, k) => (
+                        <span key={i} className="inline-flex items-center gap-0.5" title={ingById(i)?.name}>
+                          {k > 0 && <span className="text-[10px]">+</span>}
+                          <IngredientIcon id={i} className="h-4 w-4" />
+                        </span>
+                      ))}
+                    </span>
                     <span>→</span>
                     <span>
                       {st.emoji} {st.name}

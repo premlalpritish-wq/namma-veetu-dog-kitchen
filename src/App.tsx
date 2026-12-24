@@ -94,6 +94,7 @@ import { ShareScorecardModal } from "./components/ShareScorecardModal";
 import { AndroidBetaModal } from "./components/AndroidBetaModal";
 import { KitchenScene } from "./components/KitchenScene";
 import { DogChef } from "./components/DogChef";
+import { IngredientIcon, NeighbourAvatar, type AvatarState } from "./components/GameIcons";
 
 function DishImg({ id, className = "", burnt = false }: { id?: string; className?: string; burnt?: boolean }) {
   if (!id) return null;
@@ -314,7 +315,7 @@ export default function App() {
   function moveDog(x: number, mood?: Game["dogMood"], moodMs = 560) {
     const gg = G.current;
     gg.dogFlip = x < gg.dogX - 2 ? true : x > gg.dogX + 2 ? false : gg.dogFlip;
-    gg.dogX = Math.max(4, Math.min(64, x));
+    gg.dogX = Math.max(4, Math.min(48, x));
     if (mood) setDogMood(mood, moodMs);
   }
 
@@ -987,7 +988,7 @@ export default function App() {
         st.added.push(missing);
         startCooking(st, recipe.id);
       } else {
-        popup(`Need ${ingById(missing)?.emoji} ${ingById(missing)?.name}!`, 50, 56);
+        popup(`Need ${ingById(missing)?.name}!`, 50, 56);
         audio.buzz();
       }
     } else {
@@ -1014,7 +1015,7 @@ export default function App() {
           st.added = [ing];
           gg.holding = null;
           const missing = recipe.ingredients.find((i) => i !== ing)!;
-          popup(`Add ${ingById(missing)?.emoji} ${ingById(missing)?.name}!`, 50, 56);
+          popup(`Add ${ingById(missing)?.name}!`, 50, 56);
           audio.pop();
         }
       }
@@ -1204,11 +1205,15 @@ export default function App() {
   } else if (needsStation) {
     const r = recipeById(needsStation.recipeId)!;
     const missing = r.ingredients.find((i) => !needsStation.added.includes(i));
-    hint = `👇 ${ingById(missing)?.emoji} ${ingById(missing)?.name} edu!`;
+    hint = `Add ${ingById(missing)?.name} to ${stationById(needsStation.id).name}!`;
   } else if (anyCooking) {
     hint = "♨️ Cooking… innoru dish start!";
   }
   const hintDishId = g.holding?.kind === "dish" ? g.holding.id : doneStation && !g.holding ? doneStation.recipeId : undefined;
+  const hintIngId =
+    !g.holding && !doneStation && needsStation
+      ? recipeById(needsStation.recipeId)?.ingredients.find((i) => !needsStation.added.includes(i))
+      : undefined;
 
   const stars = g.isEndless ? Math.min(3, Math.floor(g.rupees / 600)) : starsFor(g.day, g.rupees);
   const [s1, s2, s3] = starThresholds(g.day);
@@ -1721,7 +1726,7 @@ export default function App() {
     const showDogSpeech = g.dogSpeech && nowMs < g.dogSpeechUntil;
     const holdingLabel = g.holding
       ? g.holding.kind === "ingredient"
-        ? `${ingById(g.holding.id)?.emoji} ${ingById(g.holding.id)?.name}`
+        ? ingById(g.holding.id)?.name ?? g.holding.id
         : `${recipeById(g.holding.id)?.name}`
       : "🐾 Empty hands";
 
@@ -1868,6 +1873,18 @@ export default function App() {
               const isHappyWait = c.status === "waiting" && ratio > 0.65;
               const isImpatient = c.status === "waiting" && ratio <= 0.4 && ratio > 0.2;
               const isFuming = c.status === "waiting" && ratio <= 0.2;
+              const avatarState: AvatarState =
+                c.status === "happy"
+                  ? "served"
+                  : c.status === "angry"
+                  ? "angry"
+                  : isFuming
+                  ? "fuming"
+                  : isImpatient
+                  ? "impatient"
+                  : isHappyWait
+                  ? "happy"
+                  : "waiting";
               const moodEmoji =
                 c.status === "happy"
                   ? "💖"
@@ -1925,37 +1942,46 @@ export default function App() {
                         className="anim-bob flex w-full max-w-full flex-col items-center rounded-xl border-2 border-[var(--ink)] px-1 py-0.5"
                         style={{ background: want.color }}
                       >
-                        <DishImg id={want.id} className="h-[42px] w-[66px]" />
-                        <span className="max-w-full truncate text-[12px] font-extrabold leading-tight">{want.name}</span>
+                        <DishImg id={want.id} className="h-[36px] w-[58px]" />
+                        <span className="max-w-full truncate text-[11.5px] font-extrabold leading-tight">{want.name}</span>
                       </span>
                       <span
-                        className={`mt-0.5 text-[10.5px] font-extrabold leading-none ${
+                        className={`mt-0.5 flex items-center justify-center gap-0.5 text-[10.5px] font-extrabold leading-none ${
                           isFuming ? "text-[var(--chilli)]" : isImpatient ? "text-[#b45309]" : "text-neutral-600"
                         }`}
                       >
-                        {isFuming
-                          ? "Leaving!!"
-                          : isImpatient
-                          ? "Seekiram!"
-                          : `${want.ingredients.map((i) => ingById(i)?.emoji).join("+")} → ${stationById(want.station).emoji}`}
+                        {isFuming ? (
+                          "Leaving!!"
+                        ) : isImpatient ? (
+                          "Seekiram!"
+                        ) : (
+                          <>
+                            {want.ingredients.map((i, k) => (
+                              <span key={i} className="inline-flex items-center gap-0.5">
+                                {k > 0 && <span className="text-[9px]">+</span>}
+                                <IngredientIcon id={i} className="h-4 w-4" />
+                              </span>
+                            ))}
+                            <span className="mx-0.5 text-[9px]">→</span>
+                            <span>{stationById(want.station).emoji}</span>
+                          </>
+                        )}
                       </span>
                     </>
                   ) : c.status === "happy" ? (
                     <div className="my-auto flex flex-col items-center gap-0.5">
-                      <DishImg id={want.id} className="h-[34px] w-[52px]" />
-                      <span className="rounded-xl border-2 border-[var(--ink)] bg-[var(--turmeric)] px-2 py-0.5 text-[11px] font-extrabold leading-tight">
+                      <DishImg id={want.id} className="h-[30px] w-[48px]" />
+                      <span className="rounded-xl border-2 border-[var(--ink)] bg-[var(--turmeric)] px-2 py-0.5 text-[10.5px] font-extrabold leading-tight">
                         *munch* 😋
                       </span>
                     </div>
                   ) : (
-                    <span className="my-auto rounded-xl border-2 border-[var(--ink)] bg-[var(--chilli)] px-2 py-0.5 text-[12.5px] font-extrabold leading-tight text-white">
+                    <span className="my-auto rounded-xl border-2 border-[var(--ink)] bg-[var(--chilli)] px-2 py-0.5 text-[12px] font-extrabold leading-tight text-white">
                       Poiten! 😡
                     </span>
                   )}
-                  <span className="text-[28px] leading-[1.05]">
-                    {c.status === "angry" ? "😡" : c.status === "happy" ? "😋" : isFuming ? "😠" : isImpatient ? "😕" : c.face}
-                  </span>
-                  <span className="w-full shrink-0 truncate pb-0.5 text-center text-[11.5px] font-extrabold leading-tight">{c.name}</span>
+                  <NeighbourAvatar name={c.name} state={avatarState} className="mt-0.5 h-[34px] w-[34px]" />
+                  <span className="w-full shrink-0 truncate pb-0.5 text-center text-[11px] font-extrabold leading-tight">{c.name}</span>
                   <span className="mt-0.5 h-2 w-full shrink-0 overflow-hidden rounded-full border border-[var(--ink)] bg-neutral-200">
                     <span
                       className={`block h-full transition-[width] duration-75 ${
@@ -2046,11 +2072,12 @@ export default function App() {
           </div>
 
           <div
-            className="absolute bottom-0 z-10 flex h-[min(100%,240px)] w-[44%] flex-col items-center justify-end transition-[left] duration-300 ease-out"
+            className="absolute bottom-0 z-[25] flex h-[min(100%,240px)] w-[44%] flex-col items-center justify-end transition-[left] duration-300 ease-out"
             style={{ left: `${g.dogX}%` }}
           >
             <div className="anim-bob chunk-sm relative z-20 mb-7 flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white px-2.5 py-0.5 text-[11.5px] font-extrabold">
               {g.holding?.kind === "dish" && <DishImg id={g.holding.id} className="h-7 w-9" />}
+              {g.holding?.kind === "ingredient" && <IngredientIcon id={g.holding.id} className="h-5 w-5" />}
               {holdingLabel}
             </div>
 
@@ -2086,6 +2113,7 @@ export default function App() {
               const meta = stationById(st.id);
               const locked = !g.isEndless && meta.unlockDay > g.day;
               const r = recipeById(st.recipeId);
+              const missingIng = st.status === "needs" ? r?.ingredients.find((i) => !st.added.includes(i)) : undefined;
               const danger = st.status === "done" && !g.activeBoosters.noBurn && st.burnLeft < 2.6;
               const glow =
                 st.status === "done" ||
@@ -2101,6 +2129,7 @@ export default function App() {
                   key={st.id}
                   type="button"
                   onClick={() => tapStation(st, idx)}
+                  data-missing={missingIng ?? ""}
                   aria-label={`${meta.name} station${r ? ` with ${r.name}` : ""}${locked ? `, locked until day ${meta.unlockDay}` : ""}`}
                   className={`chunk-sm relative flex h-[96px] min-w-0 flex-col items-center justify-center rounded-2xl px-0.5 ${
                     danger ? "anim-danger" : glow ? "anim-glow" : ""
@@ -2124,18 +2153,23 @@ export default function App() {
                   ) : (
                     <DishImg id={st.recipeId} burnt={st.status === "burnt"} className="h-[42px] w-[66px]" />
                   )}
-                  <span className="mt-0.5 w-full truncate text-center text-[11.5px] font-extrabold leading-none">
-                    {locked
-                      ? `Day ${meta.unlockDay}`
-                      : st.status === "empty"
-                      ? meta.name
-                      : st.status === "burnt"
-                      ? "Burnt! Tap"
-                      : st.status === "done"
-                      ? "READY! Tap!"
-                      : st.status === "needs"
-                      ? `+ ${ingById(r?.ingredients.find((i) => !st.added.includes(i)))?.emoji}`
-                      : r?.name}
+                  <span className="mt-0.5 flex w-full items-center justify-center gap-0.5 truncate text-center text-[11.5px] font-extrabold leading-none">
+                    {locked ? (
+                      `Day ${meta.unlockDay}`
+                    ) : st.status === "empty" ? (
+                      meta.name
+                    ) : st.status === "burnt" ? (
+                      "Burnt! Tap"
+                    ) : st.status === "done" ? (
+                      "READY! Tap!"
+                    ) : st.status === "needs" ? (
+                      <>
+                        <span>+</span>
+                        <IngredientIcon id={missingIng} className="h-4 w-4" />
+                      </>
+                    ) : (
+                      r?.name
+                    )}
                   </span>
                   <span className="mt-1 h-2 w-[86%] overflow-hidden rounded-full border border-[var(--ink)] bg-neutral-200">
                     {st.status === "cooking" && (
@@ -2197,8 +2231,8 @@ export default function App() {
                   style={{ background: ing.color }}
                 >
                   <span className="keycap absolute right-1 top-1">{ing.hotkey}</span>
-                  <span className="text-[26px] leading-none">{ing.emoji}</span>
-                  <span className="mt-0.5 text-[12.5px] font-extrabold leading-none">{ing.name}</span>
+                  <IngredientIcon id={ing.id} className="h-8 w-8" />
+                  <span className="mt-0.5 text-[12px] font-extrabold leading-none">{ing.name}</span>
                 </button>
               );
             })}
@@ -2207,6 +2241,7 @@ export default function App() {
           <div className="mt-2 flex items-center gap-2 pb-2">
             <p className="chunk-sm flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--sky)] px-3 py-1.5 text-center text-[13.5px] font-extrabold">
               {hintDishId && <DishImg id={hintDishId} className="h-7 w-10" />}
+              {hintIngId && <IngredientIcon id={hintIngId} className="h-5 w-5" />}
               <span className="min-w-0 truncate">{hint}</span>
             </p>
             <button

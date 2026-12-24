@@ -1,4 +1,5 @@
 import type { Customer, VenueId } from "../game/types";
+import { NeighbourAvatar } from "./GameIcons";
 
 interface KitchenSceneProps {
   venue: VenueId;
@@ -9,7 +10,7 @@ interface KitchenSceneProps {
   dogX: number;
 }
 
-const QUEUE_FACES = ["🧑🏽", "👩🏽", "🧔🏽", "👵🏽"];
+const QUEUE_NAMES = ["Auto Anna", "Aunty", "Paatti", "Techie Bro"];
 
 export function KitchenScene({
   venue,
@@ -342,9 +343,11 @@ export function KitchenScene({
                     transform: `scale(${1 - idx * 0.1})`,
                   }}
                 >
-                  <span className="text-[20px] leading-none drop-shadow-[0_1px_1px_rgba(0,0,0,0.25)]">
-                    {QUEUE_FACES[(idx + activeCount) % QUEUE_FACES.length]}
-                  </span>
+                  <NeighbourAvatar
+                    name={QUEUE_NAMES[(idx + activeCount) % QUEUE_NAMES.length]}
+                    state="waiting"
+                    className="h-6 w-6 drop-shadow-[0_1px_1px_rgba(0,0,0,0.28)]"
+                  />
                   <span
                     className={`-mt-0.5 h-3 w-5 rounded-t-lg border border-[#2b1608]/60 ${
                       isHotel ? "bg-[#800f2f]" : isCart ? "bg-[#e63946]" : "bg-[#457b9d]"
