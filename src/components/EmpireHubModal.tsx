@@ -11,7 +11,9 @@ import {
   VENUES,
 } from "../game/data";
 import { restorePurchases } from "../game/monetization";
+import { track } from "../game/analytics";
 import { DogChef } from "./DogChef";
+import { SimulatedCheckoutModal } from "./SimulatedCheckoutModal";
 import type { OutfitId, SaveData, StoreProduct, Upgrades, VenueId } from "../game/types";
 
 export type HubTab = "upgrades" | "venues" | "wardrobe" | "store";
@@ -42,6 +44,7 @@ export function EmpireHubModal({
   onClose,
 }: EmpireHubModalProps) {
   const [tab, setTab] = useState<HubTab>(initialTab);
+  const [selectedProduct, setSelectedProduct] = useState<StoreProduct | null>(null);
   const [toast, setToast] = useState("");
 
   function flash(msg: string) {
@@ -107,7 +110,10 @@ export function EmpireHubModal({
                 type="button"
                 role="tab"
                 aria-selected={tab === id}
-                onClick={() => setTab(id)}
+                onClick={() => {
+                  setTab(id);
+                  track("hub_tab_viewed", { tab: id });
+                }}
                 className={`chunk-sm flex flex-col items-center justify-center rounded-xl py-1.5 text-[11px] font-extrabold ${
                   tab === id ? "bg-[var(--chilli)] text-white" : "bg-white text-[var(--ink)]"
                 }`}
@@ -331,7 +337,7 @@ export function EmpireHubModal({
             {tab === "store" && (
               <>
                 <p className="text-center text-[10.5px] font-bold text-neutral-500">
-                  Simulated Google Play Billing (demo mode — no real charges)
+                  Google Play Store · Instant Unlock
                 </p>
 
                 {/* Daily Free Chillies Rewarded Ad (drives daily Store visits!) */}
@@ -409,10 +415,7 @@ export function EmpireHubModal({
                       <button
                         type="button"
                         disabled={disabled}
-                        onClick={() => {
-                          onBuyProduct(p);
-                          flash(isHundi ? `Cracked Hundi (+${save.hundiChillies} 🌶️)!` : `Got ${p.name}!`);
-                        }}
+                        onClick={() => setSelectedProduct(p)}
                         className={`chunk-sm shrink-0 rounded-xl px-3 py-1.5 text-[12.5px] font-extrabold ${
                           isStarterOwned
                             ? "bg-neutral-200 text-neutral-600"
@@ -455,6 +458,22 @@ export function EmpireHubModal({
           </button>
         </div>
       </div>
+
+      {selectedProduct && (
+        <SimulatedCheckoutModal
+          product={selectedProduct}
+          hundiChillies={save.hundiChillies}
+          venue={save.venue}
+          highestDay={save.highestDay}
+          wallet={save.wallet}
+          chillies={save.chillies}
+          onConfirmPurchase={(prod) => {
+            onBuyProduct(prod);
+            flash(prod.id === "hundi" ? `Cracked Hundi (+${save.hundiChillies} 🌶️)!` : `Unlocked ${prod.name}!`);
+          }}
+          onClose={() => setSelectedProduct(null)}
+        />
+      )}
     </div>
   );
 }

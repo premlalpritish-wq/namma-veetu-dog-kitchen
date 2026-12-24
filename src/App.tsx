@@ -64,6 +64,7 @@ import {
   VIP_NEIGHBOURS,
 } from "./game/data";
 import { audio } from "./game/audio";
+import { initAnalytics, track } from "./game/analytics";
 import { purchaseProduct, shouldShowInterstitial } from "./game/monetization";
 import {
   canClaimStreak,
@@ -228,6 +229,7 @@ export default function App() {
   }, [save.venue]);
 
   useEffect(() => {
+    initAnalytics(saveRef.current);
     const unlockOnce = () => {
       audio.unlock();
       window.removeEventListener("pointerdown", unlockOnce);
@@ -266,6 +268,7 @@ export default function App() {
   function openHub(tab: HubTab = "upgrades") {
     setHubTab(tab);
     setHubOpen(true);
+    track("hub_opened", { tab });
   }
 
   /* ---------- helpers (always read G.current fresh) ---------- */
@@ -401,6 +404,13 @@ export default function App() {
     spawnIntoEmpty();
     popup(isEndless ? "♾️ Thiruvizha Endless!" : `${theme.emoji} ${theme.title}!`, 50, 28, true);
     dogSay(isEndless ? "Endless Rush! 🔥" : "Vaanga! Ready!", 1500);
+    track("shift_started", {
+      day: isEndless ? 5 : day,
+      is_endless: isEndless,
+      venue: curSave.venue,
+      outfit: curSave.outfit,
+      boosters_armed: Object.values(activeBoosters).filter(Boolean).length,
+    });
     audio.ding();
     audio.setVenue(curSave.venue);
     audio.setIntensity("normal");
@@ -473,9 +483,24 @@ export default function App() {
 
     saveRef.current = next;
     setSave(next);
+
+    track(kind === "complete" ? "shift_completed" : "shift_gameover", {
+      day: gg.day,
+      is_endless: gg.isEndless,
+      rupees: gg.rupees,
+      served: gg.served,
+      vip_served: gg.vipServed,
+      lost: gg.lost,
+      burnt: gg.burnt,
+      stars: result.stars,
+      best_combo: gg.bestCombo,
+      hit_fever: gg.hitFever,
+      duration_played_sec: Number(gg.elapsed.toFixed(1)),
+      venue: saveRef.current.venue,
+    });
   }
 
-  function performRevive() {
+  function performRevive(method: "ad" | "chillies") {
     const gg = G.current;
     gg.revivedOnce = true;
     gg.hearts = Math.min(gg.maxHearts, 2);
@@ -487,6 +512,7 @@ export default function App() {
     dogSay("Thank you macha! 💖", 2000);
     popup(gg.isEndless ? "+2 ❤️! Keep going!" : "+2 ❤️ +20s! Round 2!", 50, 32, true, undefined, true);
     burst(50, true);
+    track("revive_used", { method, day: gg.day, is_endless: gg.isEndless });
     audio.fever();
     audio.startMusic();
     force();
@@ -498,7 +524,7 @@ export default function App() {
       return;
     }
     updateSave((prev) => ({ ...prev, chillies: prev.chillies - REVIVE_CHILLI_COST }));
-    performRevive();
+    performRevive("chillies");
   }
 
   function handleAdComplete() {
@@ -511,7 +537,7 @@ export default function App() {
         ...prev,
         adCounts: { ...prev.adCounts, revive: prev.adCounts.revive + 1 },
       }));
-      performRevive();
+      performRevive("ad");
     } else if (placement === "double_earnings") {
       const gg = G.current;
       if (!gg.doubleClaimed && gg.rupees > 0) {
@@ -603,6 +629,12 @@ export default function App() {
   }
 
   function handleShareSuccess() {
+    track("share_scorecard_completed", {
+      day: G.current.day,
+      is_endless: G.current.isEndless,
+      rupees: G.current.rupees,
+      stars,
+    });
     if (!saveRef.current.adCounts.dailyShareClaimed) {
       updateSave((prev) => ({
         ...prev,
@@ -660,6 +692,7 @@ export default function App() {
       wallet: prev.wallet - cost,
       upgrades: { ...prev.upgrades, [key]: lvl + 1 },
     }));
+    track("upgrade_bought", { key, new_level: lvl + 1, cost_rupees: cost });
     audio.upgrade();
   }
 
@@ -697,6 +730,11 @@ export default function App() {
         venue: venueId,
       }));
     }
+    track("venue_unlocked", {
+      venue_id: venueId,
+      currency: useChillies ? "chillies" : "rupees",
+      cost: useChillies ? v.costChillies : v.costRupees,
+    });
     audio.victoryFanfare();
   }
 
@@ -720,6 +758,7 @@ export default function App() {
       ownedOutfits: [...prev.ownedOutfits, outfitId],
       outfit: outfitId,
     }));
+    track("outfit_unlocked", { outfit_id: outfitId, cost_chillies: cost });
     audio.upgrade();
   }
 
@@ -1047,6 +1086,14 @@ export default function App() {
 
       gg.rupees += pay;
       gg.served++;
+      if (gg.served === 1) {
+        track("first_dish_served", {
+          day: gg.day,
+          is_endless: gg.isEndless,
+          dish: want.id,
+          elapsed_sec: Number(gg.elapsed.toFixed(1)),
+        });
+      }
       if (want.id === "dosa") gg.dosaServed++;
       if (c.isVip) gg.vipServed++;
       gg.combo++;
@@ -1066,6 +1113,11 @@ export default function App() {
         setDogMood("fever", 1400);
         dogSay("VERA LEVEL FEVER! 🔥", 2000);
         burst(50, true);
+        track("fever_triggered", {
+          day: gg.day,
+          is_endless: gg.isEndless,
+          combo: gg.combo,
+        });
         audio.fever();
       } else {
         dogSay(c.isVip ? "VIP Mass!" : rand(DOG_SERVE_QUOTES), 1100);

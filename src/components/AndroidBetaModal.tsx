@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X, Smartphone, Check, ExternalLink } from "lucide-react";
+import { identifyBetaLead, track } from "../game/analytics";
 
 const BETA_STORAGE_KEY = "namma_veetu_beta_signup_v1";
 
@@ -24,6 +25,13 @@ export function AndroidBetaModal({ onClose }: AndroidBetaModalProps) {
   });
   const [saved, setSaved] = useState(() => Boolean(contact));
   const [error, setError] = useState("");
+  const openedRef = useRef(false);
+
+  useEffect(() => {
+    if (openedRef.current) return;
+    openedRef.current = true;
+    track("beta_waitlist_opened", {});
+  }, []);
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -38,6 +46,7 @@ export function AndroidBetaModal({ onClose }: AndroidBetaModalProps) {
     } catch {
       /* ignore storage errors */
     }
+    identifyBetaLead(cleaned, "beta_modal");
     setSaved(true);
   }
 

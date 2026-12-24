@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Play, Gift } from "lucide-react";
 import { AD_META } from "../game/monetization";
+import { track } from "../game/analytics";
 import type { AdPlacement } from "../game/types";
 
 interface RewardedAdModalProps {
@@ -12,10 +13,15 @@ interface RewardedAdModalProps {
 export function RewardedAdModal({ placement, onComplete, onCancel }: RewardedAdModalProps) {
   const meta = AD_META[placement];
   const [elapsed, setElapsed] = useState(0);
+  const startedRef = useRef(false);
   const done = elapsed >= meta.durationSec;
 
   useEffect(() => {
     setElapsed(0);
+    if (!startedRef.current) {
+      startedRef.current = true;
+      track("ad_started", { placement });
+    }
     const stepMs = 100;
     const iv = window.setInterval(() => {
       setElapsed((prev) => {
@@ -69,7 +75,13 @@ export function RewardedAdModal({ placement, onComplete, onCancel }: RewardedAdM
             {!done ? (
               <button
                 type="button"
-                onClick={onCancel}
+                onClick={() => {
+                  track("ad_skipped", {
+                    placement,
+                    elapsed_sec: Number(elapsed.toFixed(1)),
+                  });
+                  onCancel();
+                }}
                 className="w-full rounded-2xl border border-white/25 bg-white/10 py-2 text-[14px] font-bold text-white/75"
               >
                 Skip (No Reward)
@@ -77,7 +89,10 @@ export function RewardedAdModal({ placement, onComplete, onCancel }: RewardedAdM
             ) : (
               <button
                 type="button"
-                onClick={onComplete}
+                onClick={() => {
+                  track("ad_completed", { placement });
+                  onComplete();
+                }}
                 className="chunk-sm w-full rounded-2xl bg-[var(--leaf)] py-2.5 text-[18px] font-extrabold text-white"
               >
                 Claim Reward! 🎉
