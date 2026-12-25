@@ -474,7 +474,10 @@ export function cookMultiplier(upgrades: Upgrades, feverActive: boolean): number
   return Math.max(0.4, upgMult * feverMult);
 }
 
-export function burnGraceSeconds(upgrades: Upgrades): number {
+export function burnGraceSeconds(upgrades: Upgrades, stationId?: StationId): number {
+  if (stationId === "tawa") {
+    return 4 + upgrades.burnGuard * 1.2;
+  }
   return 7 + upgrades.burnGuard * 1.5;
 }
 

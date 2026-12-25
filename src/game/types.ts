@@ -67,6 +67,7 @@ export interface Customer {
   leaveLeft: number;
   isVip?: boolean;
   quote?: string;
+  wrongUntil?: number;
 }
 
 export interface StationState {
@@ -294,6 +295,8 @@ export interface Game {
   nextId: number;
   emptyFor: number;
   feverLeft: number;
+  feverZoomUntil: number;
+  heartShakeUntil: number;
   rushTriggered: boolean;
   rushLeft: number;
   rushBannerUntil: number;

@@ -178,6 +178,8 @@ function initialGame(maxHearts = 3): Game {
     nextId: 1,
     emptyFor: 0,
     feverLeft: 0,
+    feverZoomUntil: 0,
+    heartShakeUntil: 0,
     rushTriggered: false,
     rushLeft: 0,
     rushBannerUntil: 0,
@@ -213,6 +215,23 @@ export default function App() {
     doubleTips: false,
   });
 
+  const [tapRipples, setTapRipples] = useState<{ id: number; x: number; y: number }[]>([]);
+  const rippleIdRef = useRef(1);
+  const gameShellRef = useRef<HTMLDivElement | null>(null);
+
+  function spawnTapRipple(clientX: number, clientY: number) {
+    const el = gameShellRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    const id = rippleIdRef.current++;
+    setTapRipples((prev) => [...prev.slice(-5), { id, x, y }]);
+    window.setTimeout(() => {
+      setTapRipples((prev) => prev.filter((r) => r.id !== id));
+    }, 440);
+  }
+
   const modalOpenRef = useRef(false);
   modalOpenRef.current = hubOpen || bookOpen || streakOpen || missionsOpen || shareOpen || betaOpen || activeAd !== null;
 
@@ -227,6 +246,101 @@ export default function App() {
   useEffect(() => {
     audio.setVenue(save.venue);
   }, [save.venue]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("reel_mode") !== "1") return;
+    const allPool = [...NEIGHBOURS, ...VIP_NEIGHBOURS];
+    (window as unknown as Record<string, unknown>).__REEL_DIRECTOR__ = {
+      setEmptyStall: () => {
+        const gg = G.current;
+        gg.customers = [null, null, null];
+        gg.stations = freshStations();
+        gg.counter = [null, null, null];
+        gg.holding = null;
+        gg.popups = [];
+        gg.confetti = [];
+        gg.spawnTimer = 999;
+        gg.emptyFor = -999;
+        gg.dogX = 28;
+        gg.dogFlip = false;
+        gg.dogMood = "idle";
+        gg.dogSpeech = "";
+        gg.dogSpeechUntil = 0;
+        gg.feverLeft = 0;
+        gg.feverZoomUntil = 0;
+        gg.feverBannerUntil = 0;
+        gg.rushBannerUntil = 0;
+        gg.heartShakeUntil = 0;
+        gg.combo = 0;
+        gg.rupees = 0;
+        gg.hearts = gg.maxHearts;
+        gg.timeLeft = gg.duration;
+        force();
+      },
+      spawnCustomer: (slotIdx: number, name: string, recipeId: string, patienceSec = 30) => {
+        const gg = G.current;
+        if (slotIdx < 0 || slotIdx > 2) return;
+        const found = allPool.find((n) => n.name === name) ?? NEIGHBOURS[0];
+        gg.customers[slotIdx] = {
+          id: gg.nextId++,
+          name: found.name,
+          face: found.face,
+          recipeId,
+          patience: patienceSec,
+          maxPatience: patienceSec,
+          status: "waiting",
+          leaveLeft: 0,
+          isVip: found.isVip,
+          quote: found.quote,
+        };
+        gg.spawnTimer = 999;
+        gg.emptyFor = -999;
+        force();
+      },
+      setCustomerPatience: (slotIdx: number, patienceSec: number) => {
+        const c = G.current.customers[slotIdx];
+        if (!c) return;
+        c.patience = Math.max(0.5, Math.min(c.maxPatience, patienceSec));
+        force();
+      },
+      setCombo: (n: number) => {
+        G.current.combo = n;
+        force();
+      },
+      setDogState: (mood: Game["dogMood"], speech = "", durationMs = 2000) => {
+        setDogMood(mood, durationMs);
+        if (speech) dogSay(speech, durationMs);
+        force();
+      },
+      setStationTimers: (stationId: string, opts: { timeLeft?: number; burnLeft?: number }) => {
+        const st = G.current.stations.find((s) => s.id === stationId);
+        if (!st) return;
+        if (typeof opts.timeLeft === "number") {
+          st.timeLeft = opts.timeLeft;
+          st.total = Math.max(st.total, opts.timeLeft);
+        }
+        if (typeof opts.burnLeft === "number") {
+          st.burnLeft = opts.burnLeft;
+          st.burnTotal = Math.max(st.burnTotal, opts.burnLeft);
+        }
+        force();
+      },
+      clearPopupOverlay: () => {
+        G.current.popups = [];
+        G.current.confetti = [];
+        G.current.dogSpeech = "";
+        force();
+      },
+      pauseSpawns: () => {
+        G.current.spawnTimer = 999;
+        G.current.emptyFor = -999;
+      },
+    };
+    return () => {
+      delete (window as unknown as Record<string, unknown>).__REEL_DIRECTOR__;
+    };
+  }, []);
 
   useEffect(() => {
     initAnalytics(saveRef.current);
@@ -828,6 +942,16 @@ export default function App() {
       const gg = G.current;
       if (gg.screen === "playing" && !gg.paused && !modalOpenRef.current) {
         const wallNow = Date.now();
+        // Brief 0.55s dramatic hit-stop zoom when FEVER 2× triggers
+        if (wallNow < gg.feverZoomUntil) {
+          uiAccum += dt;
+          if (uiAccum >= 0.04) {
+            uiAccum = 0;
+            force();
+          }
+          rafId = window.requestAnimationFrame(frame);
+          return;
+        }
         // Onboarding grace: pause patience & timer until very first serve on Day 1
         const onboardingGrace =
           !gg.isEndless && gg.day === 1 && !saveRef.current.bestStars[1] && gg.served === 0;
@@ -880,6 +1004,7 @@ export default function App() {
             gg.combo = 0;
             gg.feverLeft = 0;
             gg.shakeUntil = wallNow + 460;
+            gg.heartShakeUntil = wallNow + 600;
             gg.spawnTimer = Math.min(gg.spawnTimer, 1.7);
             setDogMood("sad", 1800);
             dogSay(rand(SAD_QUOTES), 1800);
@@ -889,8 +1014,8 @@ export default function App() {
           }
         }
 
-        const burnGrace = burnGraceSeconds(saveRef.current.upgrades);
         for (const st of gg.stations) {
+          const burnGrace = burnGraceSeconds(saveRef.current.upgrades, st.id);
           if (st.status === "cooking") {
             st.timeLeft -= dt;
             if (st.timeLeft <= 0) {
@@ -908,6 +1033,7 @@ export default function App() {
               gg.combo = 0;
               gg.feverLeft = 0;
               gg.shakeUntil = wallNow + 520;
+              gg.heartShakeUntil = wallNow + 600;
               setDogMood("sad", 1450);
               dogSay("Aiyo, burnt it… 😢", 1500);
               popup("Burn aachu! 🔥", 50, 52, true);
@@ -1109,8 +1235,9 @@ export default function App() {
       if (triggeredFever) {
         gg.hitFever = true;
         gg.feverLeft = FEVER_DURATION;
+        gg.feverZoomUntil = Date.now() + 550;
         gg.feverBannerUntil = Date.now() + 2600;
-        setDogMood("fever", 1400);
+        setDogMood("fever", 1500);
         dogSay("VERA LEVEL FEVER! 🔥", 2000);
         burst(50, true);
         track("fever_triggered", {
@@ -1133,8 +1260,12 @@ export default function App() {
       const tag = c.isVip ? "👑 VIP" : gg.feverLeft > 0 && !triggeredFever ? "🔥 2×" : rand(PRAISE);
       popup(`+₹${pay} ${tag}`, 22 + idx * 28, 30, true, want.id, Boolean(c.isVip || gg.feverLeft > 0));
     } else if (gg.holding?.kind === "dish") {
-      popup(`Aiyo! ${c.name} wants ${want.name}!`, 50, 30, false, want.id);
-      gg.shakeUntil = Date.now() + 340;
+      c.wrongUntil = Date.now() + 1200;
+      gg.heartShakeUntil = Date.now() + 550;
+      gg.shakeUntil = Date.now() + 380;
+      setDogMood("sad", 1100);
+      dogSay("Sorry da! Wrong dish!", 1100);
+      popup("Enna da idhu? 🤨", 22 + idx * 28, 28, true, want.id);
       audio.buzz();
     } else if (gg.holding?.kind === "ingredient") {
       popup("First cook pannu da! 🔥", 50, 30);
@@ -1773,6 +1904,8 @@ export default function App() {
   /* ================= GAMEPLAY ================= */
   else {
     const shaking = nowMs < g.shakeUntil;
+    const heartShaking = nowMs < g.heartShakeUntil;
+    const feverZooming = nowMs < g.feverZoomUntil;
     const showRushBanner = nowMs < g.rushBannerUntil;
     const showFeverBanner = nowMs < g.feverBannerUntil;
     const showDogSpeech = g.dogSpeech && nowMs < g.dogSpeechUntil;
@@ -1784,17 +1917,32 @@ export default function App() {
 
     content = (
       <div
+        ref={gameShellRef}
+        onPointerDown={(e) => spawnTapRipple(e.clientX, e.clientY)}
         className={`relative mx-auto flex h-full w-full max-w-[430px] flex-col overflow-hidden bg-[var(--cream)] sm:h-[min(calc(100dvh-2rem),840px)] sm:rounded-[28px] sm:border-4 sm:border-[var(--ink)] sm:shadow-[8px_8px_0_var(--ink)] ${
           shaking ? "anim-shake" : ""
         } ${feverActive ? "anim-fever-frame" : ""}`}
       >
+        {/* Expanding golden tap ripples for crisp visual touch feedback */}
+        {tapRipples.map((rp) => (
+          <span
+            key={rp.id}
+            aria-hidden="true"
+            className="anim-tap-ripple pointer-events-none fixed z-[80] h-11 w-11 rounded-full border-[3px] border-white bg-[var(--turmeric)]/40 shadow-[0_0_12px_rgba(255,183,3,0.9)]"
+            style={{ position: "absolute", left: rp.x, top: rp.y }}
+          />
+        ))}
+
         {/* HUD with Live Star Meter */}
-        <div className="flex items-center gap-1.5 bg-[var(--ink)] px-2 py-1.5 text-white">
+        <div className="flex items-center gap-1.5 bg-[var(--ink)] px-2 py-1 text-white">
           <div className="shrink-0">
-            <h1 className="text-[13.5px] font-extrabold leading-none">
+            <h1 className="text-[13px] font-extrabold leading-none">
               {g.isEndless ? "♾️" : activeVenue.emoji} {g.isEndless ? "END" : `D${g.day}`}
             </h1>
-            <div className="mt-0.5 flex items-center" aria-label={`${g.hearts} hearts left`}>
+            <div
+              className={`mt-0.5 flex items-center ${heartShaking ? "anim-heart-shake" : ""}`}
+              aria-label={`${g.hearts} hearts left`}
+            >
               {Array.from({ length: g.maxHearts }).map((_, i) => (
                 <Heart
                   key={i}
@@ -1905,30 +2053,31 @@ export default function App() {
           </div>
         )}
 
-        <div className={`${feverActive ? "wall-fever" : "wall"} relative px-2 pb-1.5 pt-2`}>
-          <div className="grid grid-cols-3 gap-2">
+        <div className={`${feverActive ? "wall-fever" : "wall"} relative px-1.5 pb-1.5 pt-2`}>
+          <div className="grid grid-cols-3 gap-1.5">
             {g.customers.map((c, idx) => {
               if (!c) {
                 return (
                   <div
                     key={`empty-${idx}`}
-                    className="flex h-[142px] flex-col items-center justify-center rounded-2xl border-[3px] border-dashed border-[var(--ink)]/35 bg-white/40 text-[28px]"
+                    className="flex h-[164px] flex-col items-center justify-center rounded-2xl border-[3px] border-dashed border-[var(--ink)]/35 bg-white/40 text-[30px]"
                   >
                     🚪
-                    <span className="text-[11px] font-extrabold text-neutral-500">waiting…</span>
+                    <span className="text-[12px] font-extrabold text-neutral-500">waiting…</span>
                   </div>
                 );
               }
               const want = recipeById(c.recipeId)!;
               const ratio = Math.max(0, c.patience / c.maxPatience);
               const canServe = g.holding?.kind === "dish" && g.holding.id === c.recipeId && c.status === "waiting";
+              const isWrong = Boolean(c.wrongUntil && nowMs < c.wrongUntil);
               const isHappyWait = c.status === "waiting" && ratio > 0.65;
               const isImpatient = c.status === "waiting" && ratio <= 0.4 && ratio > 0.2;
               const isFuming = c.status === "waiting" && ratio <= 0.2;
               const avatarState: AvatarState =
                 c.status === "happy"
                   ? "served"
-                  : c.status === "angry"
+                  : c.status === "angry" || isWrong
                   ? "angry"
                   : isFuming
                   ? "fuming"
@@ -1942,6 +2091,8 @@ export default function App() {
                   ? "💖"
                   : c.status === "angry"
                   ? "💨"
+                  : isWrong
+                  ? "🤨"
                   : isHappyWait
                   ? "😊"
                   : isImpatient
@@ -1955,10 +2106,10 @@ export default function App() {
                   type="button"
                   onClick={() => tapCustomer(c, idx)}
                   aria-label={`${c.name} wants ${want.name}${c.isVip ? " (VIP double pay)" : ""}`}
-                  className={`chunk-sm relative flex h-[142px] min-w-0 flex-col items-center rounded-2xl px-1 pb-1.5 pt-1 ${
+                  className={`chunk-sm relative flex h-[164px] min-w-0 flex-col items-center rounded-2xl px-1 pb-1 pt-1 ${
                     c.status === "happy"
                       ? "anim-chew bg-[#c8f7c5]"
-                      : c.status === "angry"
+                      : c.status === "angry" || isWrong
                       ? "anim-panic bg-[#fecaca]"
                       : canServe
                       ? "anim-glow bg-[#c8f7c5]"
@@ -1971,31 +2122,35 @@ export default function App() {
                       : "anim-pop bg-white"
                   }`}
                 >
-                  <span className="absolute -left-1.5 -top-1.5 z-10 flex h-5 w-5 items-center justify-center rounded-full border-2 border-[var(--ink)] bg-white text-[11px] leading-none shadow-[1px_1px_0_var(--ink)]">
+                  <span className="absolute -left-1.5 -top-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--ink)] bg-white text-[12px] leading-none shadow-[1px_1px_0_var(--ink)]">
                     {moodEmoji}
                   </span>
 
-                  {isFuming && (
-                    <span className="anim-angry-puff pointer-events-none absolute right-6 top-0.5 z-20 text-[15px] leading-none">
+                  {(isFuming || isWrong) && (
+                    <span className="anim-angry-puff pointer-events-none absolute right-5 top-0.5 z-20 text-[16px] leading-none">
                       💢
                     </span>
                   )}
 
                   {c.isVip && (
-                    <span className="absolute -top-2 left-1/2 z-10 flex -translate-x-1/2 items-center gap-0.5 whitespace-nowrap rounded-full border-2 border-[var(--ink)] bg-[var(--turmeric)] px-1.5 py-0 text-[9.5px] font-extrabold leading-tight">
-                      <Crown size={9} strokeWidth={3} /> VIP 2×
+                    <span className="absolute -top-2.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-0.5 whitespace-nowrap rounded-full border-2 border-[var(--ink)] bg-[var(--turmeric)] px-2 py-0 text-[10.5px] font-extrabold leading-tight shadow-[1px_1px_0_var(--ink)]">
+                      <Crown size={10} strokeWidth={3} /> VIP 2×
                     </span>
                   )}
                   <span className="keycap absolute right-1 top-1 z-10">{DAY_CUSTOMER_KEYS[idx]}</span>
 
-                  {c.status === "waiting" ? (
+                  {isWrong ? (
+                    <span className="my-auto rounded-xl border-2 border-[var(--ink)] bg-[var(--chilli)] px-1.5 py-0.5 text-[11.5px] font-extrabold leading-tight text-white">
+                      Enna da idhu? 🤨
+                    </span>
+                  ) : c.status === "waiting" ? (
                     <>
                       <span
                         className="anim-bob flex w-full max-w-full flex-col items-center rounded-xl border-2 border-[var(--ink)] px-1 py-0.5"
                         style={{ background: want.color }}
                       >
-                        <DishImg id={want.id} className="h-[36px] w-[58px]" />
-                        <span className="max-w-full truncate text-[11.5px] font-extrabold leading-tight">{want.name}</span>
+                        <DishImg id={want.id} className="h-[46px] w-[72px]" />
+                        <span className="max-w-full truncate text-[13.5px] font-extrabold leading-none">{want.name}</span>
                       </span>
                       <span
                         className={`mt-0.5 flex items-center justify-center gap-0.5 text-[10.5px] font-extrabold leading-none ${
@@ -2011,7 +2166,7 @@ export default function App() {
                             {want.ingredients.map((i, k) => (
                               <span key={i} className="inline-flex items-center gap-0.5">
                                 {k > 0 && <span className="text-[9px]">+</span>}
-                                <IngredientIcon id={i} className="h-4 w-4" />
+                                <IngredientIcon id={i} className="h-3.5 w-3.5" />
                               </span>
                             ))}
                             <span className="mx-0.5 text-[9px]">→</span>
@@ -2022,8 +2177,8 @@ export default function App() {
                     </>
                   ) : c.status === "happy" ? (
                     <div className="my-auto flex flex-col items-center gap-0.5">
-                      <DishImg id={want.id} className="h-[30px] w-[48px]" />
-                      <span className="rounded-xl border-2 border-[var(--ink)] bg-[var(--turmeric)] px-2 py-0.5 text-[10.5px] font-extrabold leading-tight">
+                      <DishImg id={want.id} className="h-[36px] w-[58px]" />
+                      <span className="rounded-xl border-2 border-[var(--ink)] bg-[var(--turmeric)] px-2 py-0.5 text-[11px] font-extrabold leading-tight">
                         *munch* 😋
                       </span>
                     </div>
@@ -2032,8 +2187,8 @@ export default function App() {
                       Poiten! 😡
                     </span>
                   )}
-                  <NeighbourAvatar name={c.name} state={avatarState} className="mt-0.5 h-[34px] w-[34px]" />
-                  <span className="w-full shrink-0 truncate pb-0.5 text-center text-[11px] font-extrabold leading-tight">{c.name}</span>
+                  <NeighbourAvatar name={c.name} state={avatarState} className="mt-auto h-[44px] w-[44px]" />
+                  <span className="w-full shrink-0 truncate text-center text-[13.5px] font-extrabold leading-tight">{c.name}</span>
                   <span className="mt-0.5 h-2 w-full shrink-0 overflow-hidden rounded-full border border-[var(--ink)] bg-neutral-200">
                     <span
                       className={`block h-full transition-[width] duration-75 ${
@@ -2093,9 +2248,9 @@ export default function App() {
             </div>
           ))}
 
-          <div className="absolute right-0 top-1/2 z-20 -translate-y-1/2 rounded-l-2xl border-y-[3px] border-l-[3px] border-[var(--ink)] bg-[#6f4425]/95 px-1 pb-1 pt-0.5 shadow-[-3px_4px_0_var(--ink)]">
-            <p className="mb-0.5 text-center text-[9px] font-extrabold uppercase tracking-wider text-[#ffd166]">
-              Counter
+          <div className="absolute right-0 top-1/2 z-20 -translate-y-1/2 rounded-l-xl border-y-[2.5px] border-l-[2.5px] border-[var(--ink)] bg-[#6f4425]/95 px-0.5 pb-1 pt-0.5 shadow-[-2px_3px_0_var(--ink)]">
+            <p className="mb-0.5 text-center text-[7.5px] font-extrabold uppercase tracking-wider text-[#ffd166]">
+              Ctr
             </p>
             <div className="flex flex-col gap-1">
               {g.counter.map((slot, idx) => (
@@ -2104,16 +2259,13 @@ export default function App() {
                   type="button"
                   onClick={() => tapCounter(idx)}
                   aria-label={slot ? `Counter plate with ${recipeById(slot)?.name}` : "Empty counter plate"}
-                  className={`chunk-sm flex h-[38px] w-[48px] flex-col items-center justify-center rounded-xl text-[18px] ${
+                  className={`chunk-sm flex h-[32px] w-[40px] flex-col items-center justify-center rounded-lg text-[15px] ${
                     slot ? "bg-white" : "bg-[#fff3d6]/85"
                   } ${!slot && g.holding?.kind === "dish" ? "anim-glow" : ""}`}
                 >
                   {slot ? (
                     <>
-                      <DishImg id={slot} className="h-[28px] w-[44px]" />
-                      <span className="max-w-full truncate px-0.5 text-[9px] font-extrabold leading-none">
-                        {recipeById(slot)?.name}
-                      </span>
+                      <DishImg id={slot} className="h-[24px] w-[36px]" />
                     </>
                   ) : (
                     "🍽️"
@@ -2123,9 +2275,27 @@ export default function App() {
             </div>
           </div>
 
+          {/* 0.55s FEVER 2× dramatic golden sunburst hit-stop overlay */}
+          {feverZooming && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[22] flex items-start justify-center pt-2"
+              style={{
+                background:
+                  "repeating-conic-gradient(from 0deg, rgba(255,183,3,0.45) 0deg 15deg, rgba(255,243,214,0.08) 15deg 30deg)",
+              }}
+            >
+              <span className="chunk anim-pop rounded-full bg-[var(--chilli)] px-4 py-1 text-[20px] font-extrabold tracking-wide text-[var(--turmeric)]">
+                🔥 FEVER 2×!! 🔥
+              </span>
+            </div>
+          )}
+
           <div
-            className="absolute bottom-0 z-[25] flex h-[min(100%,240px)] w-[44%] flex-col items-center justify-end transition-[left] duration-300 ease-out"
-            style={{ left: `${g.dogX}%` }}
+            className={`absolute bottom-0 z-[25] flex h-[min(100%,240px)] w-[44%] flex-col items-center justify-end transition-[left] duration-300 ease-out ${
+              feverZooming ? "anim-fever-zoom" : ""
+            }`}
+            style={{ left: `${feverZooming ? 28 : g.dogX}%` }}
           >
             <div className="anim-bob chunk-sm relative z-20 mb-7 flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white px-2.5 py-0.5 text-[11.5px] font-extrabold">
               {g.holding?.kind === "dish" && <DishImg id={g.holding.id} className="h-7 w-9" />}
@@ -2159,8 +2329,8 @@ export default function App() {
           </div>
         </div>
 
-        <div className="bg-[#8d5a33] px-2 py-2">
-          <div className="grid grid-cols-4 gap-2">
+        <div className="bg-[#8d5a33] px-1.5 py-1.5">
+          <div className="grid grid-cols-4 gap-1.5">
             {g.stations.map((st, idx) => {
               const meta = stationById(st.id);
               const locked = !g.isEndless && meta.unlockDay > g.day;
@@ -2183,7 +2353,7 @@ export default function App() {
                   onClick={() => tapStation(st, idx)}
                   data-missing={missingIng ?? ""}
                   aria-label={`${meta.name} station${r ? ` with ${r.name}` : ""}${locked ? `, locked until day ${meta.unlockDay}` : ""}`}
-                  className={`chunk-sm relative flex h-[96px] min-w-0 flex-col items-center justify-center rounded-2xl px-0.5 ${
+                  className={`chunk-sm relative flex h-[84px] min-w-0 flex-col items-center justify-center rounded-2xl px-0.5 ${
                     danger ? "anim-danger" : glow ? "anim-glow" : ""
                   } ${
                     locked
@@ -2199,11 +2369,11 @@ export default function App() {
                   {st.status === "burnt" && <span className="anim-smoke absolute -top-1 z-10 text-[20px]">💨</span>}
                   {st.status === "cooking" && <span className="anim-smoke absolute -top-1 z-10 text-[16px]">♨️</span>}
                   {locked || st.status === "empty" ? (
-                    <span className="flex h-[42px] items-center text-[26px] leading-none">
+                    <span className="flex h-[36px] items-center text-[22px] leading-none">
                       {locked ? "🔒" : meta.emoji}
                     </span>
                   ) : (
-                    <DishImg id={st.recipeId} burnt={st.status === "burnt"} className="h-[42px] w-[66px]" />
+                    <DishImg id={st.recipeId} burnt={st.status === "burnt"} className="h-[36px] w-[56px]" />
                   )}
                   <span className="mt-0.5 flex w-full items-center justify-center gap-0.5 truncate text-center text-[11.5px] font-extrabold leading-none">
                     {locked ? (
@@ -2262,8 +2432,8 @@ export default function App() {
           </div>
         </div>
 
-        <div className="bg-[var(--cream)] px-2 pb-1 pt-2">
-          <div className="flex flex-wrap items-stretch justify-center gap-2">
+        <div className="bg-[var(--cream)] px-1.5 pb-1 pt-1.5">
+          <div className="flex flex-wrap items-stretch justify-center gap-1.5">
             {visibleIngredients.map((ing, idx) => {
               const needed =
                 g.customers.some((c) => c?.status === "waiting" && recipeById(c.recipeId)?.ingredients.includes(ing.id)) ||
@@ -2277,32 +2447,32 @@ export default function App() {
                   type="button"
                   onClick={() => tapIngredient(ing.id, idx, visibleIngredients.length)}
                   aria-label={`Pick up ${ing.name}`}
-                  className={`chunk-sm relative flex h-[60px] w-[calc(33.333%-6px)] min-w-[90px] flex-col items-center justify-center rounded-2xl ${
+                  className={`chunk-sm relative flex h-[48px] w-[calc(33.333%-5px)] min-w-[84px] flex-col items-center justify-center rounded-xl ${
                     held ? "outline outline-4 outline-[var(--chilli)]" : ""
                   } ${needed && !g.holding ? "anim-glow" : ""}`}
                   style={{ background: ing.color }}
                 >
                   <span className="keycap absolute right-1 top-1">{ing.hotkey}</span>
-                  <IngredientIcon id={ing.id} className="h-8 w-8" />
-                  <span className="mt-0.5 text-[12px] font-extrabold leading-none">{ing.name}</span>
+                  <IngredientIcon id={ing.id} className="h-7 w-7" />
+                  <span className="text-[11px] font-extrabold leading-none">{ing.name}</span>
                 </button>
               );
             })}
           </div>
 
-          <div className="mt-2 flex items-center gap-2 pb-2">
-            <p className="chunk-sm flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--sky)] px-3 py-1.5 text-center text-[13.5px] font-extrabold">
-              {hintDishId && <DishImg id={hintDishId} className="h-7 w-10" />}
-              {hintIngId && <IngredientIcon id={hintIngId} className="h-5 w-5" />}
+          <div className="mt-1.5 flex items-center gap-1.5 pb-1">
+            <p className="chunk-sm flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--sky)] px-2.5 py-1 text-center text-[12px] font-extrabold">
+              {hintDishId && <DishImg id={hintDishId} className="h-6 w-8" />}
+              {hintIngId && <IngredientIcon id={hintIngId} className="h-4 w-4" />}
               <span className="min-w-0 truncate">{hint}</span>
             </p>
             <button
               type="button"
               onClick={tapTrash}
               aria-label="Throw away what the dog is holding"
-              className="chunk-sm flex shrink-0 items-center gap-1 rounded-full bg-white px-3 py-2 text-[13.5px] font-extrabold"
+              className="chunk-sm flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[12px] font-extrabold"
             >
-              <Trash2 size={16} strokeWidth={2.8} /> Trash
+              <Trash2 size={14} strokeWidth={2.8} /> Trash
             </button>
           </div>
         </div>
